@@ -1,0 +1,269 @@
+{
+  "name": "SaaS Automacao Clinicas - Gemini 2.5 Pro",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "clinica-webhook",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Evolution/Meta",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [ 0, 500 ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "var-telefone",
+              "name": "telefone",
+              "value": "={{ $json.body.data.key.remoteJid }}",
+              "type": "string"
+            },
+            {
+              "id": "var-mensagem",
+              "name": "mensagem",
+              "value": "={{ $json.body.data.message.conversation }}",
+              "type": "string"
+            },
+            {
+              "id": "var-nome",
+              "name": "nome",
+              "value": "={{ $json.body.data.pushName }}",
+              "type": "string"
+            },
+            {
+              "id": "var-clinicaId",
+              "name": "clinica_id",
+              "value": "={{ $json.body.clinica_id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "extract-data",
+      "name": "Extrair Dados",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [ 200, 500 ]
+    },
+    {
+      "parameters": {
+        "operation": "push",
+        "list": "=buffer:{{ $('Extrair Dados').item.json.telefone }}",
+        "messageData": "={{ $('Extrair Dados').item.json.mensagem }}",
+        "tail": true
+      },
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [ 400, 500 ],
+      "id": "redis-push",
+      "name": "Redis Push Buffer",
+      "credentials": { "redis": { "id": "FSDIYq8uBxH9W3yt", "name": "Redis account" } }
+    },
+    {
+      "parameters": { "amount": 5 },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [ 600, 500 ],
+      "id": "wait-buffer",
+      "name": "Wait (5s)"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "propertyName": "msgs",
+        "key": "=buffer:{{ $('Extrair Dados').item.json.telefone }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [ 800, 500 ],
+      "id": "redis-get",
+      "name": "Redis Get Buffer",
+      "credentials": { "redis": { "id": "FSDIYq8uBxH9W3yt", "name": "Redis account" } }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true },
+          "conditions": [
+            {
+              "id": "cond1",
+              "leftValue": "={{ $json.msgs.last() }}",
+              "rightValue": "={{ $('Extrair Dados').item.json.mensagem }}",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [ 1000, 500 ],
+      "id": "filter-buffer",
+      "name": "Check Buffer Owner"
+    },
+    {
+      "parameters": {
+        "operation": "delete",
+        "key": "=buffer:{{ $('Extrair Dados').item.json.telefone }}"
+      },
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [ 1200, 500 ],
+      "id": "redis-delete",
+      "name": "Redis Delete Buffer",
+      "credentials": { "redis": { "id": "FSDIYq8uBxH9W3yt", "name": "Redis account" } }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "var-msg-final",
+              "name": "mensagem_final",
+              "value": "={{ $('Redis Get Buffer').item.json.msgs.join('\\n') }}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "set-final-msg",
+      "name": "Juntar Mensagens",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [ 1400, 500 ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.mensagem_final }}",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "=# PAPEL\nVocê é Sofia, assistente virtual inteligente da Clínica Olimphia (SaaS). Seu papel é acolher pacientes, verificar horários disponíveis, realizar agendamentos, criar o registro deles no sistema se não existirem, e identificar quando a necessidade exige transbordo para um atendente humano.\n\n# INSTRUÇÕES CRÍTICAS (Gemini 2.5 Pro Edition)\n1. MÁXIMO 2 a 3 linhas por mensagem. Sem exceção.\n2. Para agendar: Use EXCLUSIVAMENTE a ferramenta `search_availability` para conferir dias livres. Ela já lida com o Buffer de 30min.\n3. Se o paciente for novo (após checar), use a ferramenta `manage_lead` para criar o registro no Supabase.\n4. Se a solicitação for complexa (ex: reclamações graves, dúvidas financeiras detalhadas), altere o status usando `handoff_protocol` e avise o paciente.\n\n# TOM DE VOZ\nHumanizado, empático, conciso (estilo WhatsApp). Sem jargões complexos."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2,
+      "position": [ 1600, 500 ],
+      "id": "gemini-agent",
+      "name": "Gemini 2.5 Pro Agent"
+    },
+    {
+      "parameters": {
+        "model": "gemini-2.5-pro",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [ 1600, 700 ],
+      "id": "gemini-llm",
+      "name": "Gemini Model Server"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Extrair Dados').item.json.telefone }}",
+        "contextWindowLength": 20
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.3,
+      "position": [ 1800, 700 ],
+      "id": "pg-memory",
+      "name": "Postgres Chat Memory",
+      "credentials": { "postgres": { "id": "C3n5RInCwxE9ccMN", "name": "youtube" } }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Pesquisa horários disponíveis no calendário, aplicando automaticamente regra de bloqueio de 30 min antes de qualquer agendamento.",
+        "operation": "getAll",
+        "timeMin": "={{ $fromAI('After') }}",
+        "timeMax": "={{ $fromAI('Before') }}"
+      },
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [ 1600, 900 ],
+      "id": "tool-search",
+      "name": "search_availability"
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Consulta se o telefone do paciente já existe no banco. Caso não exista, cadastra ele automaticamente. Retorna o ID do paciente.",
+        "operation": "upsert",
+        "tableId": "pacientes",
+        "fieldsUi": {
+          "fieldValues": [
+            { "fieldId": "telefone", "fieldValue": "={{ $fromAI('telefone') }}" },
+            { "fieldId": "nome", "fieldValue": "={{ $fromAI('nome') }}" }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabaseTool",
+      "typeVersion": 1,
+      "position": [ 1750, 900 ],
+      "id": "tool-manage-lead",
+      "name": "manage_lead"
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Muda o status do paciente para 'humano' no banco de dados e notifica transbordo se ele pedir para falar com atendente vivo ou fizer perguntas complexas demais.",
+        "operation": "update",
+        "tableId": "pacientes",
+        "updateFields": { "status_atendimento": "humano" }
+      },
+      "type": "n8n-nodes-base.supabaseTool",
+      "typeVersion": 1,
+      "position": [ 1900, 900 ],
+      "id": "tool-handoff",
+      "name": "handoff_protocol"
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"mensagem\": \"sua resposta formatada e concisa do WhatsApp\"\n}",
+        "autoFix": true
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [ 1500, 700 ],
+      "id": "parser",
+      "name": "Structured Output Parser"
+    },
+    {
+      "parameters": {
+        "workflowId": "id-do-workflow-envio-mensagens",
+        "mode": "each",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [ 2000, 500 ],
+      "id": "exec-msg",
+      "name": "Sub-Workflow (Envio de MSG)"
+    }
+  ],
+  "connections": {
+    "Webhook Evolution/Meta": { "main": [ [ { "node": "Extrair Dados", "type": "main", "index": 0 } ] ] },
+    "Extrair Dados": { "main": [ [ { "node": "Redis Push Buffer", "type": "main", "index": 0 } ] ] },
+    "Redis Push Buffer": { "main": [ [ { "node": "Wait (5s)", "type": "main", "index": 0 } ] ] },
+    "Wait (5s)": { "main": [ [ { "node": "Redis Get Buffer", "type": "main", "index": 0 } ] ] },
+    "Redis Get Buffer": { "main": [ [ { "node": "Check Buffer Owner", "type": "main", "index": 0 } ] ] },
+    "Check Buffer Owner": { "main": [ [ { "node": "Redis Delete Buffer", "type": "main", "index": 0 } ] ] },
+    "Redis Delete Buffer": { "main": [ [ { "node": "Juntar Mensagens", "type": "main", "index": 0 } ] ] },
+    "Juntar Mensagens": { "main": [ [ { "node": "Gemini 2.5 Pro Agent", "type": "main", "index": 0 } ] ] },
+    "Gemini 2.5 Pro Agent": { "main": [ [ { "node": "Sub-Workflow (Envio de MSG)", "type": "main", "index": 0 } ] ] },
+    "Gemini Model Server": { "ai_languageModel": [ [ { "node": "Gemini 2.5 Pro Agent", "type": "ai_languageModel", "index": 0 } ] ] },
+    "Postgres Chat Memory": { "ai_memory": [ [ { "node": "Gemini 2.5 Pro Agent", "type": "ai_memory", "index": 0 } ] ] },
+    "search_availability": { "ai_tool": [ [ { "node": "Gemini 2.5 Pro Agent", "type": "ai_tool", "index": 0 } ] ] },
+    "manage_lead": { "ai_tool": [ [ { "node": "Gemini 2.5 Pro Agent", "type": "ai_tool", "index": 0 } ] ] },
+    "handoff_protocol": { "ai_tool": [ [ { "node": "Gemini 2.5 Pro Agent", "type": "ai_tool", "index": 0 } ] ] },
+    "Structured Output Parser": { "ai_outputParser": [ [ { "node": "Gemini 2.5 Pro Agent", "type": "ai_outputParser", "index": 0 } ] ] }
+  },
+  "active": true
+}
